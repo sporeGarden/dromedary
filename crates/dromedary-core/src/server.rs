@@ -165,13 +165,23 @@ async fn route_request(
     client_ip: Option<std::net::IpAddr>,
 ) -> Response {
     let hostname = host.split(':').next().unwrap_or(&host);
+    let path = req.uri().path().to_string();
+    // bearDog writes ACME / family handshake tokens here. skunkBat + swarmVine gossip ready.
+    if let Some(tok) = path.strip_prefix("/.well-known/acme-challenge/") {
+        if !tok.is_empty() && tok.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+            let p = config.cert_dir.join("acme").join(tok);
+            if let Ok(body) = std::fs::read(&p) {
+                return (StatusCode::OK, [("content-type", "text/plain")], body).into_response();
+            }
+        }
+        return (StatusCode::NOT_FOUND, "no handshake token").into_response();
+    }
 
     let Some(site) = config.find_site(hostname) else {
         tracing::debug!("🐪 no site for host={hostname}");
         return (StatusCode::NOT_FOUND, format!("unknown host: {hostname}")).into_response();
     };
 
-    let path = req.uri().path().to_string();
     let method = match req.method().clone() {
         axum::http::Method::GET => reqwest::Method::GET,
         axum::http::Method::POST => reqwest::Method::POST,
@@ -277,9 +287,9 @@ async fn serve_backend(
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new());
 
-            let mut upstream_req = client.request(method.clone(), &url);
-            upstream_req = upstream_req.header("Host", hostname);
-            upstream_req = upstream_req.header("X-Forwarded-Host", hostname);
+            let mut upstream_req = client.request(method.clone(), &url)
+                .header("Host", hostname)
+                .header("X-Forwarded-Host", hostname);
             if let Some(ip) = client_ip {
                 upstream_req = upstream_req.header("X-Forwarded-For", ip.to_string());
             }
