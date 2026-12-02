@@ -28,6 +28,28 @@ fn extract_host(req: &Request) -> String {
         .to_string()
 }
 
+/// Phenotype only. Never CF-Connecting-IP, never X-Forwarded-For, never Cookie.
+fn phenotype(h: &axum::http::HeaderMap) -> Vec<(&'static str, String)> {
+    const KEEP: &[(&str, &str)] = &[
+        ("user-agent", "User-Agent"),
+        ("accept", "Accept"),
+        ("accept-language", "Accept-Language"),
+        ("sec-fetch-mode", "Sec-Fetch-Mode"),
+        ("sec-fetch-dest", "Sec-Fetch-Dest"),
+        ("sec-fetch-site", "Sec-Fetch-Site"),
+        ("sec-ch-ua", "Sec-CH-UA"),
+        ("referer", "Referer"),
+        ("cf-ipcountry", "CF-IPCountry"),
+        ("cf-ray", "CF-Ray"),
+        ("cf-visitor", "CF-Visitor"),
+        ("x-gaia-walker-kind", "X-Gaia-Walker-Kind"),
+        ("x-visitor-veil", "X-Visitor-Veil"),
+    ];
+    KEEP.iter().filter_map(|(k, name)| {
+        h.get(*k).and_then(|v| v.to_str().ok()).filter(|s| !s.is_empty()).map(|s| (*name, s.to_string()))
+    }).collect()
+}
+
 /// HTTP server — serves content directly on :80.
 /// When TLS certs exist, this becomes a redirect to HTTPS.
 /// Until then, the organism radiates as grey shadow over HTTP.
@@ -193,6 +215,7 @@ async fn route_request(
         _ => reqwest::Method::GET,
     };
 
+    let pheno = phenotype(req.headers());
     let content_type = req.headers()
         .get("content-type")
         .and_then(|v| v.to_str().ok())
@@ -207,22 +230,23 @@ async fn route_request(
     for route in &site.routes {
         let route_path = route.path.trim_end_matches('*');
         if path.starts_with(route_path) {
-            return serve_backend(&route.backend, &path, client_ip, method, body_bytes, content_type, hostname).await;
+            return serve_backend(&route.backend, &path, client_ip, method, body_bytes, content_type, hostname, &pheno).await;
         }
     }
 
-    serve_backend(&site.backend, &path, client_ip, method, body_bytes, content_type, hostname).await
+    serve_backend(&site.backend, &path, client_ip, method, body_bytes, content_type, hostname, &pheno).await
 }
 
 /// Serve a request against a specific backend.
 async fn serve_backend(
     backend: &SiteBackend,
     path: &str,
-    client_ip: Option<std::net::IpAddr>,
+    _client_ip: Option<std::net::IpAddr>,
     method: reqwest::Method,
     body: Option<Bytes>,
     content_type: Option<String>,
     hostname: &str,
+    pheno: &[(&'static str, String)],
 ) -> Response {
     match backend {
         SiteBackend::Redirect { target } => {
@@ -290,8 +314,8 @@ async fn serve_backend(
             let mut upstream_req = client.request(method.clone(), &url)
                 .header("Host", hostname)
                 .header("X-Forwarded-Host", hostname);
-            if let Some(ip) = client_ip {
-                upstream_req = upstream_req.header("X-Forwarded-For", ip.to_string());
+            for (k, v) in pheno {
+                upstream_req = upstream_req.header(*k, v);
             }
             if let Some(ct) = content_type {
                 upstream_req = upstream_req.header("Content-Type", ct);
