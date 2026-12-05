@@ -14,7 +14,8 @@ hsts = "max-age=63072000; includeSubDomains; preload"
 content_type_options = "nosniff"
 frame_options = "SAMEORIGIN"
 referrer_policy = "strict-origin-when-cross-origin"
-permissions_policy = "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+# geolocation=(self) — Pixel/iPhone float-sat GNSS stamps; keep cam/mic off
+permissions_policy = "camera=(), microphone=(), geolocation=(self), interest-cohort=()"
 custom = [
     ["X-Membrane-Wave", "233"],
     ["X-Organism", "Gaia"],
@@ -35,19 +36,44 @@ blocked_cidrs = [
 ]
 poison_body = "403 - BLACKWALL. Sovereign infrastructure. AGPL-3.0-or-later."
 
-# === CIS FACE - nestgate.io ===
+# === CIS FACE - nestgate.io → gaia-hud :8095 (not gate Aperture stub) ===
 [[sites]]
-hostnames = ["nestgate.io", "www.nestgate.io", "api.nestgate.io", "tower.nestgate.io", "beacon.nestgate.io", "mcp.nestgate.io", "agent.nestgate.io"]
+hostnames = ["nestgate.io", "www.nestgate.io", "hud.nestgate.io", "gaia.nestgate.io", "api.nestgate.io", "tower.nestgate.io", "beacon.nestgate.io", "mcp.nestgate.io", "agent.nestgate.io"]
+compress = true
 [sites.backend]
 type = "proxy"
-upstream = "127.0.0.1:8443"
+upstream = "http://127.0.0.1:8095"
+
+# === LIBRARY FACE - library.primals.eco = Alexandria ABOVE ancient ===
+[[sites]]
+hostnames = ["library.primals.eco", "www.library.primals.eco", "lexicon.primals.eco"]
+compress = true
+[sites.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:8095"
+
+# === MAIN HUD — litho desk + wateringHole shallow mirror (gaia-hud :8095) ===
+[[sites]]
+hostnames = ["hud.primals.eco", "senses.primals.eco"]
+compress = true
+[sites.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:8095"
+
+# === FootPrint GIS — orientation stages · celestial · reality plates (:3002) ===
+[[sites]]
+hostnames = ["footprint.primals.eco", "www.footprint.primals.eco"]
+compress = true
+[sites.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:3002"
 
 # === OUTER TRANS - primals.eco (gate handles host routing) ===
 [[sites]]
-hostnames = ["primals.eco", "www.primals.eco", "hud.primals.eco", "connect.primals.eco", "sporeprint.primals.eco", "signal.primals.eco", "gaia.primals.eco", "polaris.primals.eco", "tamison.primals.eco", "kevin.primals.eco", "water.primals.eco", "guerilla.primals.eco", "relay.primals.eco", "beacon.primals.eco", "gallery.primals.eco", "library.primals.eco", "senses.primals.eco", "pulse.primals.eco", "identity.primals.eco", "cast.primals.eco"]
+hostnames = ["primals.eco", "www.primals.eco", "connect.primals.eco", "sporeprint.primals.eco", "signal.primals.eco", "gaia.primals.eco", "polaris.primals.eco", "tamison.primals.eco", "kevin.primals.eco", "water.primals.eco", "guerilla.primals.eco", "relay.primals.eco", "beacon.primals.eco", "gallery.primals.eco", "pulse.primals.eco", "identity.primals.eco", "cast.primals.eco"]
 [sites.backend]
 type = "proxy"
-upstream = "127.0.0.1:8443"
+upstream = "gaia.home:8443"
 
 # hypothesis - static Zola
 [[sites]]
@@ -75,7 +101,7 @@ root = "/home/eastgate/Development/ecoPrimals/infra/tuebor-repo/site/public"
 hostnames = ["art.primals.eco", "game.primals.eco", "academy.primals.eco", "campfire.primals.eco", "fossil.primals.eco", "klein.primals.eco", "api.primals.eco", "amicuscontra.primals.eco", "defenddetroit.primals.eco", "scyborg.primals.eco", "talos.primals.eco", "briefs.primals.eco"]
 [sites.backend]
 type = "proxy"
-upstream = "127.0.0.1:8443"
+upstream = "gaia.home:8443"
 
 # === INNER TRANS - primal.eco (redirect to plural) ===
 [[sites]]
@@ -89,4 +115,4 @@ target = "https://primals.eco"
 hostnames = ["*"]
 [sites.backend]
 type = "proxy"
-upstream = "127.0.0.1:8443"
+upstream = "gaia.home:8443"
