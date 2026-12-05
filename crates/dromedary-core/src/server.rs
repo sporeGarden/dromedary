@@ -28,6 +28,28 @@ fn extract_host(req: &Request) -> String {
         .to_string()
 }
 
+/// Phenotype only. Never CF-Connecting-IP, never X-Forwarded-For, never Cookie.
+fn phenotype(h: &axum::http::HeaderMap) -> Vec<(&'static str, String)> {
+    const KEEP: &[(&str, &str)] = &[
+        ("user-agent", "User-Agent"),
+        ("accept", "Accept"),
+        ("accept-language", "Accept-Language"),
+        ("sec-fetch-mode", "Sec-Fetch-Mode"),
+        ("sec-fetch-dest", "Sec-Fetch-Dest"),
+        ("sec-fetch-site", "Sec-Fetch-Site"),
+        ("sec-ch-ua", "Sec-CH-UA"),
+        ("referer", "Referer"),
+        ("cf-ipcountry", "CF-IPCountry"),
+        ("cf-ray", "CF-Ray"),
+        ("cf-visitor", "CF-Visitor"),
+        ("x-gaia-walker-kind", "X-Gaia-Walker-Kind"),
+        ("x-visitor-veil", "X-Visitor-Veil"),
+    ];
+    KEEP.iter().filter_map(|(k, name)| {
+        h.get(*k).and_then(|v| v.to_str().ok()).filter(|s| !s.is_empty()).map(|s| (*name, s.to_string()))
+    }).collect()
+}
+
 /// HTTP server — serves content directly on :80.
 /// When TLS certs exist, this becomes a redirect to HTTPS.
 /// Until then, the organism radiates as grey shadow over HTTP.
@@ -165,16 +187,23 @@ async fn route_request(
     client_ip: Option<std::net::IpAddr>,
 ) -> Response {
     let hostname = host.split(':').next().unwrap_or(&host);
+    let path = req.uri().path().to_string();
+    // bearDog writes ACME / family handshake tokens here. skunkBat + swarmVine gossip ready.
+    if let Some(tok) = path.strip_prefix("/.well-known/acme-challenge/") {
+        if !tok.is_empty() && tok.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+            let p = config.cert_dir.join("acme").join(tok);
+            if let Ok(body) = std::fs::read(&p) {
+                return (StatusCode::OK, [("content-type", "text/plain")], body).into_response();
+            }
+        }
+        return (StatusCode::NOT_FOUND, "no handshake token").into_response();
+    }
 
     let Some(site) = config.find_site(hostname) else {
         tracing::debug!("🐪 no site for host={hostname}");
         return (StatusCode::NOT_FOUND, format!("unknown host: {hostname}")).into_response();
     };
 
-    let path = req.uri().path().to_string();
-    // What follows the "?" goes on to a proxied backend with the path, as the visitor sent it.
-    // Route matching and static files use the path alone.
-    let query = req.uri().query().map(|q| q.to_string());
     let method = match req.method().clone() {
         axum::http::Method::GET => reqwest::Method::GET,
         axum::http::Method::POST => reqwest::Method::POST,
@@ -186,15 +215,9 @@ async fn route_request(
         _ => reqwest::Method::GET,
     };
 
+    let pheno = phenotype(req.headers());
     let content_type = req.headers()
         .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
-
-    // The visitor's own User-Agent goes on to the backend. reqwest sends none of its own, so without this
-    // every visitor reaches the backend with no User-Agent and a crawler cannot be told from a browser.
-    let user_agent = req.headers()
-        .get("user-agent")
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
 
@@ -207,25 +230,23 @@ async fn route_request(
     for route in &site.routes {
         let route_path = route.path.trim_end_matches('*');
         if path.starts_with(route_path) {
-            return serve_backend(&route.backend, &path, client_ip, method, body_bytes, content_type, user_agent, query, Some(hostname)).await;
+            return serve_backend(&route.backend, &path, client_ip, method, body_bytes, content_type, hostname, &pheno).await;
         }
     }
 
-    serve_backend(&site.backend, &path, client_ip, method, body_bytes, content_type, user_agent, query, Some(hostname)).await
+    serve_backend(&site.backend, &path, client_ip, method, body_bytes, content_type, hostname, &pheno).await
 }
 
 /// Serve a request against a specific backend.
-#[allow(clippy::too_many_arguments)]
 async fn serve_backend(
     backend: &SiteBackend,
     path: &str,
-    client_ip: Option<std::net::IpAddr>,
+    _client_ip: Option<std::net::IpAddr>,
     method: reqwest::Method,
     body: Option<Bytes>,
     content_type: Option<String>,
-    user_agent: Option<String>,
-    query: Option<String>,
-    original_host: Option<&str>,
+    hostname: &str,
+    pheno: &[(&'static str, String)],
 ) -> Response {
     match backend {
         SiteBackend::Redirect { target } => {
@@ -282,10 +303,7 @@ async fn serve_backend(
                 }
             }
             let scheme = if upstream.starts_with("http://") || upstream.starts_with("https://") { "" } else { "http://" };
-            let url = match query.as_deref() {
-                Some(q) if !q.is_empty() => format!("{scheme}{upstream}{target_path}?{q}"),
-                _ => format!("{scheme}{upstream}{target_path}"),
-            };
+            let url = format!("{scheme}{upstream}{target_path}");
             tracing::debug!("🐪 proxy {method} → {url}");
 
             let client = reqwest::Client::builder()
@@ -293,19 +311,14 @@ async fn serve_backend(
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new());
 
-            let mut upstream_req = client.request(method.clone(), &url);
-            if let Some(ip) = client_ip {
-                upstream_req = upstream_req.header("X-Forwarded-For", ip.to_string());
-            }
-            if let Some(host) = original_host {
-                upstream_req = upstream_req.header("Host", host);
-                upstream_req = upstream_req.header("X-Forwarded-Host", host);
+            let mut upstream_req = client.request(method.clone(), &url)
+                .header("Host", hostname)
+                .header("X-Forwarded-Host", hostname);
+            for (k, v) in pheno {
+                upstream_req = upstream_req.header(*k, v);
             }
             if let Some(ct) = content_type {
                 upstream_req = upstream_req.header("Content-Type", ct);
-            }
-            if let Some(ua) = user_agent {
-                upstream_req = upstream_req.header("User-Agent", ua);
             }
             if let Some(b) = body {
                 upstream_req = upstream_req.body(b);

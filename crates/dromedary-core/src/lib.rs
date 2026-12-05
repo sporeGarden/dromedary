@@ -49,10 +49,19 @@ impl Dromedary {
             server::serve_http_redirect(http_addr, http_config).await
         });
 
-        // HTTPS server (port 443, TLS termination + routing)
+        let https_cfg = config.clone();
         let https_handle = tokio::spawn(async move {
-            server::serve_https(https_addr, config).await
+            server::serve_https(https_addr, https_cfg).await
         });
+        if let Some(v6) = std::env::var("DROMEDARY_V6").ok().and_then(|s| s.parse::<std::net::Ipv6Addr>().ok()) {
+            let http6 = SocketAddr::from((v6, self.config.http_port));
+            let https6 = SocketAddr::from((v6, self.config.https_port));
+            let c6h = config.clone();
+            let c6s = config.clone();
+            tokio::spawn(async move { if let Err(e) = server::serve_http_redirect(http6, c6h).await { tracing::warn!("🐪 IPv6 :80 {e}"); } });
+            tokio::spawn(async move { if let Err(e) = server::serve_https(https6, c6s).await { tracing::warn!("🐪 IPv6 :443 {e}"); } });
+            tracing::info!("🐪 dual-stack IPv6 {}", v6);
+        }
 
         tokio::select! {
             res = http_handle => res??,
