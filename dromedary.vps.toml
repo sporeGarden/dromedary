@@ -1,0 +1,205 @@
+# dromedary on public VPS. Cargo is the cloud's problem.
+# HTTP :80 → gaia-hud loopback + ACME handshake tokens.
+# HTTPS :443 → dromedary rustls (bearDog crypto). songBird federation is NOT this door.
+# No homestead LAN upstreams. No nestgate iframe.
+# SINGLE HOME (2 Dec 2026): brand hostnames visit origin faces — paint is not a home.
+# NOTE: this dromedary build does NOT expand {uri}; use concrete redirect targets + subroutes.
+
+http_port = 80
+https_port = 443
+acme_email = "gaia@primals.eco"
+cert_dir = "/var/lib/dromedary/certs"
+
+[[sites]]
+hostnames = ["sporeprint.primals.eco"]
+compress = true
+[sites.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:8095"
+
+# nestgate.io brand home = OUR origin (gaia-hud TRANS). Pages stays visit-only at /forge.
+# www redirects at the door (hud 301 via proxy stalls dromedary).
+[[sites]]
+hostnames = ["www.nestgate.io"]
+compress = true
+[sites.backend]
+type = "redirect"
+target = "https://nestgate.io/"
+
+[[sites]]
+hostnames = ["nestgate.io"]
+compress = true
+[sites.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:8095"
+
+[[sites.routes]]
+path = "/forge"
+[sites.routes.backend]
+type = "redirect"
+target = "https://ecoprimals.github.io/nestgate.io/forge/"
+
+[[sites]]
+hostnames = ["mcp.nestgate.io", "api.nestgate.io", "agent.nestgate.io"]
+compress = true
+[sites.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:8095"
+
+
+[[sites]]
+hostnames = ["outer.primals.eco", "www.outer.primals.eco"]
+compress = true
+[sites.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:8105"
+
+# FootPrint GIS WAN — tunnel to eastGate petal :8096 + API :3002 (globe scroll-in cycle)
+# 19096/13002 = SSH -R from footprint-willis-tunnel.service (NOT thin :8097 B3x husk)
+[[sites]]
+hostnames = ["footprint.primals.eco", "footprint.primal.eco", "www.footprint.primals.eco"]
+compress = true
+[sites.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:19096"
+
+[[sites.routes]]
+path = "/api"
+[sites.routes.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:13002"
+
+[[sites.routes]]
+path = "/api/*"
+[sites.routes.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:13002"
+
+[[sites.routes]]
+path = "/ext"
+[sites.routes.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:13002"
+
+[[sites.routes]]
+path = "/ext/*"
+[sites.routes.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:13002"
+
+[[sites]]
+hostnames = [
+  "hud.primals.eco",
+  "gaia.primals.eco",
+  "kevin.primals.eco",
+  "primals.eco",
+  "www.primals.eco",
+  "water.primals.eco",
+  "kenshi.primals.eco",
+  "primal.eco",
+  "www.primal.eco",
+  "hud.primal.eco",
+  "water.primal.eco",
+  "hud.nestgate.io",
+  "gaia.nestgate.io",
+  "*",
+]
+compress = true
+[sites.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:8095"
+
+[security_headers]
+hsts = "max-age=63072000; includeSubDomains; preload"
+content_type_options = "nosniff"
+frame_options = "SAMEORIGIN"
+referrer_policy = "strict-origin-when-cross-origin"
+custom = [
+  ["X-Organism", "Gaia"],
+  ["X-Face", "dromedary-vps"],
+  ["X-Single-Home", "1"],
+]
+
+[blackwall]
+block_meta = true
+blocked_agents = ["GPTBot", "CCBot", "Bytespider", "ClaudeBot"]
+poison_body = "403 — BLACKWALL. Sovereign infrastructure. AGPL-3.0-or-later."
+
+[[sites]]
+hostnames = ["thesis.primals.eco"]
+compress = true
+[sites.backend]
+type = "redirect"
+target = "https://protokarya.github.io/sporePrint/thesis/"
+
+[[sites]]
+hostnames = ["philosophy.primals.eco"]
+compress = true
+[sites.backend]
+type = "redirect"
+target = "https://protokarya.github.io/sporePrint/philosophy/"
+
+[[sites]]
+hostnames = ["kantheosis.primals.eco"]
+compress = true
+[sites.backend]
+type = "redirect"
+target = "https://protokarya.github.io/sporePrint/methodology/k-nome-programming/"
+
+[[sites]]
+hostnames = ["knome.primals.eco"]
+compress = true
+[sites.backend]
+type = "redirect"
+target = "https://protokarya.github.io/sporePrint/methodology/knome-evolution/"
+
+[[sites]]
+hostnames = ["hypothesis.primals.eco"]
+compress = true
+[sites.backend]
+type = "redirect"
+target = "https://protokarya.github.io/sporePrint/hypothesis/"
+
+[[sites]]
+hostnames = ["cogen.primals.eco"]
+compress = true
+[sites.backend]
+type = "redirect"
+target = "https://protokarya.github.io/sporePrint/cogen/"
+
+# ═══════════════════════════════════════════
+# AI · WAN OpenAI-compat mouth → local ollama :11434 (CPU edge residents)
+# 2vCPU/4GB Willis: tiny models only. Heavy stays biomegate/northGate.
+# Campus / numinous tip: https://ai.primals.eco/v1
+# ═══════════════════════════════════════════
+
+[[sites]]
+hostnames = ["ai.primals.eco"]
+compress = true
+[sites.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:11435"
+
+[[sites.routes]]
+path = "/v1"
+[sites.routes.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:11435"
+
+[[sites.routes]]
+path = "/v1/*"
+[sites.routes.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:11435"
+
+[[sites.routes]]
+path = "/api"
+[sites.routes.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:11435"
+
+[[sites.routes]]
+path = "/api/*"
+[sites.routes.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:11435"

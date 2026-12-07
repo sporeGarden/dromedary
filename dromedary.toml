@@ -60,11 +60,21 @@ compress = true
 type = "proxy"
 upstream = "http://127.0.0.1:8095"
 
-# === FootPrint GIS — orientation stages · celestial · reality plates (:3002) ===
+# === FootPrint GIS — petalTongue SPA (:8096) + Express API peel (:3002) ===
 [[sites]]
 hostnames = ["footprint.primals.eco", "www.footprint.primals.eco"]
 compress = true
 [sites.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:8096"
+[[sites.routes]]
+path = "/api/*"
+[sites.routes.backend]
+type = "proxy"
+upstream = "http://127.0.0.1:3002"
+[[sites.routes]]
+path = "/ext*"
+[sites.routes.backend]
 type = "proxy"
 upstream = "http://127.0.0.1:3002"
 
